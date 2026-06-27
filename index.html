@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>PaardenSprint</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;overflow:hidden;touch-action:none;font-family:'Segoe UI',sans-serif;user-select:none}
+canvas{display:block;margin:0 auto}
+#ui{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:flex;align-items:center;justify-content:center}
+#ui.active{pointer-events:auto}
+.panel{background:rgba(255,255,255,0.95);border-radius:20px;padding:30px;max-width:90vw;max-height:90vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,0.3)}
+.panel h1{color:#2d5016;text-align:center;margin-bottom:15px;font-size:28px}
+.panel h2{color:#3a7020;margin:15px 0 10px;font-size:20px}
+.btn{display:inline-block;padding:14px 28px;margin:8px;border:none;border-radius:12px;font-size:18px;font-weight:bold;cursor:pointer;transition:transform 0.1s,box-shadow 0.1s}
+.btn:active{transform:scale(0.95)}
+.btn-primary{background:linear-gradient(135deg,#4CAF50,#2d7d32);color:white;box-shadow:0 4px 15px rgba(76,175,80,0.4)}
+.btn-secondary{background:linear-gradient(135deg,#FF9800,#f57c00);color:white;box-shadow:0 4px 15px rgba(255,152,0,0.4)}
+.btn-shop{background:linear-gradient(135deg,#9C27B0,#7B1FA2);color:white;box-shadow:0 4px 15px rgba(156,39,176,0.4)}
+.select-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:10px 0}
+.select-card{border:3px solid #ddd;border-radius:14px;padding:12px;text-align:center;cursor:pointer;transition:all 0.2s}
+.select-card.selected{border-color:#4CAF50;background:#e8f5e9;transform:scale(1.05)}
+.select-card canvas{display:block;margin:0 auto 8px}
+.stat-bar{height:8px;background:#e0e0e0;border-radius:4px;margin:3px 0}
+.stat-fill{height:100%;border-radius:4px;background:linear-gradient(90deg,#4CAF50,#8BC34A)}
+.coins-display{position:absolute;top:15px;right:15px;background:rgba(0,0,0,0.6);color:#FFD700;padding:8px 16px;border-radius:20px;font-size:18px;font-weight:bold;pointer-events:none}
+.lives-display{position:absolute;top:15px;left:15px;color:#ff4444;font-size:24px;pointer-events:none}
+.level-display{position:absolute;top:50px;left:15px;background:rgba(0,0,0,0.6);color:white;padding:6px 14px;border-radius:12px;font-size:16px;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ui" class="active"></div>
+<script>
+// ===== CANVAS SETUP =====
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+let W, H, scale;
+
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  scale = window.devicePixelRatio || 1;
+  canvas.width = W * scale; canvas.height = H * scale;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ===== GAME DATA =====
+const HORSES = [
+  { id: 'storm', name: 'Storm', color: '#8B4513', maneColor: '#2c1810', speed: 1.1, jump: 0.9, desc: 'Snel maar springt lager' },
+  { id: 'luna', name: 'Luna', color: '#F5F5DC', maneColor: '#d4a574', speed: 0.9, jump: 1.15, desc: 'Springt hoog maar langzamer' },
+  { id: 'shadow', name: 'Shadow', color: '#1a1a1a', maneColor: '#333', speed: 1.0, jump: 1.0, desc: 'Goed gebalanceerd' },
+  { id: 'blaze', name: 'Blaze', color: '#d4740e', maneColor: '#8B2500', speed: 1.05, jump: 1.05, desc: 'Vuurpaard - sterk allround' },
+  { id: 'star', name: 'Star', color: '#C0C0C0', maneColor: '#666', speed: 0.95, jump: 1.1, desc: 'Elegant en hoog springend' }
+];
+
+const RIDERS = [
+  { id: 'emma', name: 'Emma', color: '#FF6B9D', helmetColor: '#1a1a1a' },
+  { id: 'lucas', name: 'Lucas', color: '#4A90D9', helmetColor: '#2d2d2d' },
+  { id: 'sophie', name: 'Sophie', color: '#9B59B6', helmetColor: '#4a2560' },
+  { id: 'max', name: 'Max', color: '#E74C3C', helmetColor: '#1c1c1c' }
+];
+
+const BACKGROUNDS = [
+  { name: 'Weiland', ground: '#4a8c2a', accent: '#3d7522', sky: '#87CEEB', trees: '#2d5016' },
+  { name: 'Bos', ground: '#3d6b1e', accent: '#2d5016', sky: '#5f9ea0', trees: '#1a4010' },
+  { name: 'Strand', ground: '#f4d03f', accent: '#d4ac0d', sky: '#00bfff', trees: '#228b22' },
+  { name: 'Bergen', ground: '#6b8e23', accent: '#556b2f', sky: '#b0c4de', trees: '#2f4f2f' },
+  { name: 'Herfstbos', ground: '#8B7355', accent: '#6b5633', sky: '#deb887', trees: '#8B4513' },
+  { name: 'Sneeuw', ground: '#f0f8ff', accent: '#dcdcdc', sky: '#b0c4de', trees: '#4a6741' }
+];
+
+const SHOP_ITEMS = [
+  { id: 'dekje_rood', name: 'Rood Dekje', type: 'dekje', color: '#e74c3c', price: 50 },
+  { id: 'dekje_blauw', name: 'Blauw Dekje', type: 'dekje', color: '#3498db', price: 50 },
+  { id: 'dekje_goud', name: 'Gouden Dekje', type: 'dekje', color: '#f1c40f', price: 150 },
+  { id: 'hoofdstel_zilver', name: 'Zilver Hoofdstel', type: 'hoofdstel', color: '#bdc3c7', price: 75 },
+  { id: 'hoofdstel_goud', name: 'Goud Hoofdstel', type: 'hoofdstel', color: '#f39c12', price: 200 },
+  { id: 'zadel_bruin', name: 'Bruin Zadel', type: 'zadel', color: '#8B4513', price: 100 },
+  { id: 'zadel_zwart', name: 'Zwart Zadel', type: 'zadel', color: '#2c2c2c', price: 100 },
+  { id: 'zadel_goud', name: 'Goud Zadel', type: 'zadel', color: '#daa520', price: 300 }
+];
+
+const OBSTACLE_TYPES = ['fence', 'log', 'water', 'bush', 'rock'];
+
+// ===== SAVE STATE =====
+let save = JSON.parse(localStorage.getItem('paardenSprint') || 'null') || {
+  level: 1, coins: 0, selectedHorse: 0, selectedRider: 0,
+  ownedItems: [], equippedItems: { dekje: null, hoofdstel: null, zadel: null },
+  horseNames: {}
+};
+function saveGame() { localStorage.setItem('paardenSprint', JSON.stringify(save)); }
+
+// ===== GAME STATE =====
+let gameState = 'menu'; // menu, select, playing, shop, gameover, levelcomplete
+let lives = 3, scrollY = 0, scrollSpeed = 0, baseSpeed = 0;
+let player = { x: 0, y: 0, jumpHeight: 0, jumpVel: 0, isJumping: false };
+let obstacles = [], coins = [], particles = [];
+let touchStartTime = 0, isTouching = false;
+let levelLength = 0, levelProgress = 0;
+let coinsCollected = 0, invincibleTimer = 0;
+let bgElements = [], currentBg = null;
+let animFrame = 0;
+
+// ===== DRAWING FUNCTIONS =====
+function drawHorse(x, y, horse, jumpH, equipped) {
+  const s = 1; // scale factor
+  const shadowScale = 1 + jumpH / 200;
+  
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 20, 22 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  
+  const drawY = y - jumpH;
+  
+  // Body
+  ctx.fillStyle = horse.color;
+  ctx.beginPath();
+  ctx.ellipse(x, drawY, 20, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Dekje (saddle blanket)
+  if (equipped.dekje) {
+    const item = SHOP_ITEMS.find(i => i.id === equipped.dekje);
+    if (item) {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.ellipse(x, drawY - 2, 14, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  
+  // Zadel
+  if (equipped.zadel) {
+    const item = SHOP_ITEMS.find(i => i.id === equipped.zadel);
+    if (item) {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.ellipse(x, drawY - 4, 8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  
+  // Head
+  ctx.fillStyle = horse.color;
+  ctx.beginPath();
+  ctx.ellipse(x, drawY - 20, 8, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Hoofdstel
+  if (equipped.hoofdstel) {
+    const item = SHOP_ITEMS.find(i => i.id === equipped.hoofdstel);
+    if (item) {
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, drawY - 20, 9, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  
+  // Mane
+  ctx.fillStyle = horse.maneColor;
+  ctx.beginPath();
+  ctx.ellipse(x + 2, drawY - 16, 4, 8, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Ears
+  ctx.fillStyle = horse.color;
+  ctx.beginPath();
+  ctx.moveTo(x - 4, drawY - 28); ctx.lineTo(x - 2, drawY - 34); ctx.lineTo(x, drawY - 28);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x + 2, drawY - 28); ctx.lineTo(x + 4, drawY - 34); ctx.lineTo(x + 6, drawY - 28);
+  ctx.fill();
+  
+  // Legs (animated)
+  const legAnim = Math.sin(animFrame * 0.15) * (jumpH > 0 ? 0 : 4);
+  ctx.fillStyle = horse.color;
+  ctx.fillRect(x - 12, drawY + 10 + legAnim, 4, 14);
+  ctx.fillRect(x - 4, drawY + 10 - legAnim, 4, 14);
+  ctx.fillRect(x + 4, drawY + 10 + legAnim, 4, 14);
+  ctx.fillRect(x + 10, drawY + 10 - legAnim, 4, 14);
+  
+  // Tail
+  ctx.strokeStyle = horse.maneColor;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, drawY + 12);
+  ctx.quadraticCurveTo(x + 5, drawY + 22 + Math.sin(animFrame * 0.1) * 3, x - 2, drawY + 28);
+  ctx.stroke();
+}
+
+function drawRider(x, y, rider, jumpH) {
+  const drawY = y - jumpH;
+  
+  // Body
+  ctx.fillStyle = rider.color;
+  ctx.beginPath();
+  ctx.ellipse(x, drawY - 10, 7, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Head
+  ctx.fillStyle = '#fdbcb4';
+  ctx.beginPath();
+  ctx.arc(x, drawY - 24, 7, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Helmet
+  ctx.fillStyle = rider.helmetColor;
+  ctx.beginPath();
+  ctx.arc(x, drawY - 27, 7, Math.PI, 0);
+  ctx.fill();
+}
+
+function drawObstacle(obs, offsetY) {
+  const y = obs.y - offsetY;
+  if (y < -60 || y > H + 60) return;
+  
+  ctx.save();
+  switch(obs.type) {
+    case 'fence':
+      ctx.fillStyle = '#8B4513';
+      ctx.fillRect(obs.x - 30, y - 5, 60, 10);
+      ctx.fillRect(obs.x - 25, y - 15, 5, 20);
+      ctx.fillRect(obs.x + 20, y - 15, 5, 20);
+      ctx.fillStyle = '#a0522d';
+      ctx.fillRect(obs.x - 30, y - 12, 60, 4);
+      break;
+    case 'log':
+      ctx.fillStyle = '#654321';
+      ctx.beginPath();
+      ctx.ellipse(obs.x, y, 28, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4a3015';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(obs.x, y, 28, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'water':
+      ctx.fillStyle = 'rgba(30,144,255,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(obs.x, y, 35, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(obs.x - 10 + i * 12, y - 3 + Math.sin(animFrame * 0.1 + i) * 2, 4, 0, Math.PI);
+        ctx.stroke();
+      }
+      break;
+    case 'bush':
+      ctx.fillStyle = '#228B22';
+      ctx.beginPath();
+      ctx.arc(obs.x - 8, y, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.arc(obs.x + 8, y - 3, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#32CD32';
+      ctx.beginPath();
+      ctx.arc(obs.x, y - 6, 10, 0, Math.PI * 2); ctx.fill();
+      break;
+    case 'rock':
+      ctx.fillStyle = '#696969';
+      ctx.beginPath();
+      ctx.moveTo(obs.x - 18, y + 8);
+      ctx.lineTo(obs.x - 10, y - 12);
+      ctx.lineTo(obs.x + 5, y - 14);
+      ctx.lineTo(obs.x + 18, y - 4);
+      ctx.lineTo(obs.x + 14, y + 8);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#808080';
+      ctx.beginPath();
+      ctx.arc(obs.x - 2, y - 4, 6, 0, Math.PI * 2); ctx.fill();
+      break;
+  }
+  // Height indicator (shadow lines for jump requirement)
+  if (obs.height > 1) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(obs.x, y + 15, 25, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawCoin(coin, offsetY) {
+  const y = coin.y - offsetY;
+  if (y < -30 || y > H + 30 || coin.collected) return;
+  
+  const pulse = Math.sin(animFrame * 0.1 + coin.x) * 2;
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.arc(coin.x, y, 10 + pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFA500';
+  ctx.beginPath();
+  ctx.arc(coin.x, y, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('$', coin.x, y + 4);
+}
+
+// ===== PARTICLES =====
+function addParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y, vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6,
+      life: 1, color, size: Math.random() * 4 + 2
+    });
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.life -= 0.03; p.vy += 0.1;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+// ===== BACKGROUND =====
+function generateBgElements() {
+  bgElements = [];
+  for (let i = 0; i < 40; i++) {
+    bgElements.push({
+      x: Math.random() * W,
+      y: Math.random() * levelLength,
+      type: Math.random() > 0.6 ? 'tree' : 'grass',
+      size: Math.random() * 10 + 8,
+      shade: Math.random() * 0.3
+    });
+  }
+}
+
+function drawBackground(offsetY) {
+  // Sky
+  ctx.fillStyle = currentBg.sky;
+  ctx.fillRect(0, 0, W, H);
+  
+  // Ground
+  ctx.fillStyle = currentBg.ground;
+  ctx.fillRect(0, 0, W, H);
+  
+  // Ground pattern
+  for (let i = 0; i < 20; i++) {
+    const gy = ((i * 80) - offsetY * 0.3) % H;
+    ctx.fillStyle = currentBg.accent;
+    ctx.fillRect(0, gy, W, 2);
+  }
+  
+  // Track/lane
+  const trackW = Math.min(W * 0.7, 300);
+  const trackX = (W - trackW) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(trackX, 0, trackW, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 10]);
+  ctx.beginPath();
+  ctx.moveTo(trackX, 0); ctx.lineTo(trackX, H);
+  ctx.moveTo(trackX + trackW, 0); ctx.lineTo(trackX + trackW, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  
+  // Decorative elements
+  bgElements.forEach(el => {
+    const ey = el.y - offsetY;
+    if (ey < -50 || ey > H + 50) return;
+    if (el.type === 'tree') {
+      ctx.fillStyle = currentBg.trees;
+      ctx.globalAlpha = 0.5 + el.shade;
+      ctx.beginPath();
+      ctx.arc(el.x, ey, el.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = currentBg.accent;
+      ctx.fillRect(el.x, ey, el.size * 0.5, el.size * 0.3);
+    }
+  });
+}
+
+// ===== LEVEL GENERATION =====
+function generateLevel(level) {
+  obstacles = []; coins = []; particles = [];
+  
+  currentBg = BACKGROUNDS[(level - 1) % BACKGROUNDS.length];
+  const horse = HORSES[save.selectedHorse];
+  
+  // Level parameters
+  baseSpeed = 2 + (level * 0.08);
+  scrollSpeed = baseSpeed * horse.speed;
+  levelLength = 3000 + level * 50;
+  levelProgress = 0; scrollY = 0;
+  
+  const minGap = Math.max(120, 200 - level * 0.5);
+  let y = 300;
+  
+  while (y < levelLength - 200) {
+    const trackW = Math.min(W * 0.7, 300);
+    const trackX = (W - trackW) / 2;
+    const ox = trackX + 40 + Math.random() * (trackW - 80);
+    const type = OBSTACLE_TYPES[Math.floor(Math.random() * OBSTACLE_TYPES.length)];
+    const height = 1 + Math.floor(Math.random() * Math.min(3, 1 + level * 0.02));
+    
+    obstacles.push({ x: ox, y: y, type, height, hitbox: { w: 40, h: 16 } });
+    
+    // Add coins near obstacles
+    if (Math.random() > 0.4) {
+      const coinX = trackX + 30 + Math.random() * (trackW - 60);
+      coins.push({ x: coinX, y: y - 60 - Math.random() * 40, collected: false });
+    }
+    // Extra coins in gaps
+    if (Math.random() > 0.6) {
+      const coinX = trackX + 30 + Math.random() * (trackW - 60);
+      coins.push({ x: coinX, y: y + minGap / 2, collected: false });
+    }
+    
+    y += minGap + Math.random() * 80;
+  }
+  
+  generateBgElements();
+  
+  // Reset player
+  player.x = W / 2;
+  player.y = H * 0.75;
+  player.jumpHeight = 0;
+  player.jumpVel = 0;
+  player.isJumping = false;
+  invincibleTimer = 0;
+}
+
+// ===== GAME UPDATE =====
+function update() {
+  if (gameState !== 'playing') return;
+  
+  animFrame++;
+  const horse = HORSES[save.selectedHorse];
+  
+  // Scroll
+  scrollY += scrollSpeed;
+  levelProgress = scrollY / levelLength;
+  
+  // Level complete
+  if (scrollY >= levelLength) {
+    gameState = 'levelcomplete';
+    save.coins += coinsCollected;
+    save.level++;
+    saveGame();
+    showLevelComplete();
+    return;
+  }
+  
+  // Jump physics
+  if (isTouching && !player.isJumping) {
+    // Charging jump
+  }
+  
+  if (player.isJumping) {
+    player.jumpHeight += player.jumpVel;
+    player.jumpVel -= 0.8;
+    if (player.jumpHeight <= 0) {
+      player.jumpHeight = 0;
+      player.jumpVel = 0;
+      player.isJumping = false;
+    }
+  }
+  
+  // Invincibility timer
+  if (invincibleTimer > 0) invincibleTimer--;
+  
+  // Collision with obstacles
+  obstacles.forEach(obs => {
+    const oy = obs.y - scrollY;
+    if (oy > player.y - 20 && oy < player.y + 20) {
+      const dx = Math.abs(player.x - obs.x);
+      if (dx < 25) {
+        // Check if jumping over
+        const requiredHeight = obs.height * 30;
+        if (player.jumpHeight < requiredHeight && invincibleTimer <= 0) {
+          // HIT!
+          lives--;
+          invincibleTimer = 90; // 1.5 sec invincibility
+          addParticles(player.x, player.y, '#ff4444', 15);
+          
+          if (lives <= 0) {
+            gameState = 'gameover';
+            showGameOver();
+            return;
+          }
+        }
+      }
+    }
+  });
+  
+  // Coin collection
+  coins.forEach(coin => {
+    if (coin.collected) return;
+    const cy = coin.y - scrollY;
+    const dx = Math.abs(player.x - coin.x);
+    const dy = Math.abs(player.y - cy);
+    if (dx < 25 && dy < 25) {
+      coin.collected = true;
+      coinsCollected++;
+      addParticles(coin.x, cy, '#FFD700', 8);
+    }
+  });
+  
+  updateParticles();
+}
+
+// ===== GAME RENDER =====
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  
+  if (gameState === 'playing' || gameState === 'gameover' || gameState === 'levelcomplete') {
+    drawBackground(scrollY);
+    
+    // Draw obstacles
+    obstacles.forEach(obs => drawObstacle(obs, scrollY));
+    
+    // Draw coins
+    coins.forEach(coin => drawCoin(coin, scrollY));
+    
+    // Draw player (horse + rider)
+    const horse = HORSES[save.selectedHorse];
+    const rider = RIDERS[save.selectedRider];
+    
+    // Blink when invincible
+    if (invincibleTimer <= 0 || Math.floor(animFrame / 4) % 2 === 0) {
+      drawHorse(player.x, player.y, horse, player.jumpHeight, save.equippedItems);
+      drawRider(player.x, player.y - 6, rider, player.jumpHeight);
+    }
+    
+    // Particles
+    drawParticles();
+    
+    // HUD
+    // Lives
+    ctx.font = '24px sans-serif';
+    ctx.fillStyle = '#ff4444';
+    let livesText = '';
+    for (let i = 0; i < lives; i++) livesText += '❤️';
+    ctx.fillText(livesText, 15, 35);
+    
+    // Coins
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('🪙 ' + coinsCollected, W - 15, 30);
+    ctx.textAlign = 'left';
+    
+    // Level + progress bar
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(15, 50, 100, 8);
+    ctx.fillStyle = '#4CAF50';
+    ctx.fillRect(15, 50, 100 * levelProgress, 8);
+    ctx.fillStyle = 'white';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('Level ' + save.level, 15, 76);
+  }
+  
+  requestAnimationFrame(render);
+}
+
+// ===== INPUT HANDLING =====
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (gameState === 'playing' && !player.isJumping) {
+    isTouching = true;
+    touchStartTime = Date.now();
+  }
+});
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (gameState === 'playing' && isTouching) {
+    isTouching = false;
+    const holdTime = Date.now() - touchStartTime;
+    const horse = HORSES[save.selectedHorse];
+    const jumpPower = Math.min(18, 8 + (holdTime / 100) * 2) * horse.jump;
+    player.jumpVel = jumpPower;
+    player.isJumping = true;
+    addParticles(player.x, player.y + 15, '#8BC34A', 5);
+  }
+});
+
+// Mouse fallback for testing
+canvas.addEventListener('mousedown', e => {
+  if (gameState === 'playing' && !player.isJumping) {
+    isTouching = true;
+    touchStartTime = Date.now();
+  }
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (gameState === 'playing' && isTouching) {
+    isTouching = false;
+    const holdTime = Date.now() - touchStartTime;
+    const horse = HORSES[save.selectedHorse];
+    const jumpPower = Math.min(18, 8 + (holdTime / 100) * 2) * horse.jump;
+    player.jumpVel = jumpPower;
+    player.isJumping = true;
+    addParticles(player.x, player.y + 15, '#8BC34A', 5);
+  }
+});
+
+// ===== UI SCREENS =====
+function showMenu() {
+  gameState = 'menu';
+  ui.className = 'active';
+  ui.innerHTML = `
+    <div class="panel" style="text-align:center;min-width:320px">
+      <h1 style="font-size:36px">🐴 PaardenSprint</h1>
+      <p style="color:#666;margin:10px 0">Spring over obstakels en verzamel muntjes!</p>
+      <p style="color:#888;margin:5px 0">Level ${save.level} | 🪙 ${save.coins} muntjes</p>
+      <div style="margin-top:20px">
+        <button class="btn btn-primary" onclick="showSelect()">🏇 Spelen</button><br>
+        <button class="btn btn-shop" onclick="showShop()">🛍️ Winkel</button><br>
+        <button class="btn btn-secondary" onclick="showHorseNames()">✏️ Paardnamen</button>
+      </div>
+    </div>`;
+}
+
+function showSelect() {
+  gameState = 'select';
+  ui.className = 'active';
+  
+  let horsesHtml = HORSES.map((h, i) => `
+    <div class="select-card ${save.selectedHorse === i ? 'selected' : ''}" onclick="selectHorse(${i})">
+      <div style="width:60px;height:60px;margin:0 auto 6px;border-radius:50%;background:${h.color};border:3px solid ${h.maneColor}"></div>
+      <strong>${save.horseNames[h.id] || h.name}</strong>
+      <div style="font-size:11px;color:#666">${h.desc}</div>
+      <div style="margin-top:5px">
+        <div style="font-size:10px;text-align:left">Snelheid</div>
+        <div class="stat-bar"><div class="stat-fill" style="width:${h.speed * 80}%"></div></div>
+        <div style="font-size:10px;text-align:left">Sprong</div>
+        <div class="stat-bar"><div class="stat-fill" style="width:${h.jump * 80}%"></div></div>
+      </div>
+    </div>`).join('');
+  
+  let ridersHtml = RIDERS.map((r, i) => `
+    <div class="select-card ${save.selectedRider === i ? 'selected' : ''}" onclick="selectRider(${i})">
+      <div style="width:40px;height:40px;margin:0 auto 6px;border-radius:50%;background:${r.color};border:3px solid ${r.helmetColor}"></div>
+      <strong>${r.name}</strong>
+    </div>`).join('');
+  
+  ui.innerHTML = `
+    <div class="panel" style="min-width:320px;max-width:500px">
+      <h1>Kies je team</h1>
+      <h2>🐴 Paard</h2>
+      <div class="select-grid">${horsesHtml}</div>
+      <h2>🏇 Ruiter</h2>
+      <div class="select-grid">${ridersHtml}</div>
+      <div style="text-align:center;margin-top:15px">
+        <button class="btn btn-primary" onclick="startGame()">Start Level ${save.level}!</button>
+        <button class="btn btn-secondary" onclick="showMenu()">Terug</button>
+      </div>
+    </div>`;
+}
+
+function showHorseNames() {
+  let html = HORSES.map(h => `
+    <div style="margin:10px 0;display:flex;align-items:center;gap:10px">
+      <div style="width:36px;height:36px;border-radius:50%;background:${h.color};border:2px solid ${h.maneColor};flex-shrink:0"></div>
+      <div style="flex:1">
+        <div style="font-size:12px;color:#888">${h.name} (standaard)</div>
+        <input type="text" id="name_${h.id}" value="${save.horseNames[h.id] || ''}" placeholder="${h.name}" 
+          style="width:100%;padding:8px;border:2px solid #ddd;border-radius:8px;font-size:16px">
+      </div>
+    </div>`).join('');
+  
+  ui.innerHTML = `
+    <div class="panel" style="min-width:300px;max-width:420px">
+      <h1>🐴 Paardnamen</h1>
+      <p style="color:#666;margin-bottom:10px">Geef je paarden een eigen naam!</p>
+      ${html}
+      <div style="text-align:center;margin-top:15px">
+        <button class="btn btn-primary" onclick="saveHorseNames()">Opslaan</button>
+        <button class="btn btn-secondary" onclick="showMenu()">Terug</button>
+      </div>
+    </div>`;
+}
+
+function saveHorseNames() {
+  HORSES.forEach(h => {
+    const input = document.getElementById('name_' + h.id);
+    if (input && input.value.trim()) {
+      save.horseNames[h.id] = input.value.trim();
+    } else {
+      delete save.horseNames[h.id];
+    }
+  });
+  saveGame();
+  showMenu();
+}
+
+function selectHorse(i) { save.selectedHorse = i; saveGame(); showSelect(); }
+function selectRider(i) { save.selectedRider = i; saveGame(); showSelect(); }
+
+function showShop() {
+  gameState = 'shop';
+  ui.className = 'active';
+  
+  let itemsHtml = SHOP_ITEMS.map(item => {
+    const owned = save.ownedItems.includes(item.id);
+    const equipped = save.equippedItems[item.type] === item.id;
+    return `
+      <div class="select-card" style="border-color:${equipped ? '#4CAF50' : owned ? '#2196F3' : '#ddd'}">
+        <div style="width:40px;height:40px;margin:0 auto 6px;border-radius:8px;background:${item.color}"></div>
+        <strong style="font-size:13px">${item.name}</strong>
+        <div style="font-size:11px;color:#888">${item.type}</div>
+        ${equipped ? '<div style="color:#4CAF50;font-size:12px">✓ Uitgerust</div>' :
+          owned ? `<button class="btn btn-primary" style="padding:6px 12px;margin:4px;font-size:12px" onclick="equipItem('${item.id}')">Uitrusten</button>` :
+          `<button class="btn btn-secondary" style="padding:6px 12px;margin:4px;font-size:12px" onclick="buyItem('${item.id}')" ${save.coins < item.price ? 'disabled style="opacity:0.5;padding:6px 12px;margin:4px;font-size:12px"' : ''}>🪙 ${item.price}</button>`
+        }
+      </div>`;
+  }).join('');
+  
+  ui.innerHTML = `
+    <div class="panel" style="min-width:320px;max-width:550px">
+      <h1>🛍️ Winkel</h1>
+      <p style="text-align:center;color:#888">🪙 ${save.coins} muntjes beschikbaar</p>
+      <div class="select-grid">${itemsHtml}</div>
+      <div style="text-align:center;margin-top:15px">
+        <button class="btn btn-secondary" onclick="showMenu()">Terug</button>
+      </div>
+    </div>`;
+}
+
+function buyItem(id) {
+  const item = SHOP_ITEMS.find(i => i.id === id);
+  if (!item || save.coins < item.price || save.ownedItems.includes(id)) return;
+  save.coins -= item.price;
+  save.ownedItems.push(id);
+  save.equippedItems[item.type] = id;
+  saveGame();
+  showShop();
+}
+
+function equipItem(id) {
+  const item = SHOP_ITEMS.find(i => i.id === id);
+  if (!item) return;
+  save.equippedItems[item.type] = id;
+  saveGame();
+  showShop();
+}
+
+function showGameOver() {
+  ui.className = 'active';
+  ui.innerHTML = `
+    <div class="panel" style="text-align:center;min-width:280px">
+      <h1 style="color:#e74c3c">💀 Game Over!</h1>
+      <p style="margin:10px 0;color:#666">Je hebt ${coinsCollected} muntjes verzameld.</p>
+      <p style="color:#888">Level ${save.level} niet gehaald...</p>
+      <div style="margin-top:20px">
+        <button class="btn btn-primary" onclick="startGame()">Opnieuw proberen</button>
+        <button class="btn btn-secondary" onclick="showMenu()">Menu</button>
+      </div>
+    </div>`;
+  save.coins += coinsCollected;
+  saveGame();
+}
+
+function showLevelComplete() {
+  ui.className = 'active';
+  ui.innerHTML = `
+    <div class="panel" style="text-align:center;min-width:280px">
+      <h1 style="color:#4CAF50">🎉 Level ${save.level - 1} Gehaald!</h1>
+      <p style="margin:10px 0">🪙 +${coinsCollected} muntjes verzameld</p>
+      <p style="color:#888">Totaal: ${save.coins} muntjes</p>
+      <div style="margin-top:20px">
+        <button class="btn btn-primary" onclick="startGame()">Level ${save.level} →</button>
+        <button class="btn btn-shop" onclick="showShop()">🛍️ Winkel</button>
+        <button class="btn btn-secondary" onclick="showMenu()">Menu</button>
+      </div>
+    </div>`;
+}
+
+function startGame() {
+  gameState = 'playing';
+  ui.className = '';
+  ui.innerHTML = '';
+  lives = 3;
+  coinsCollected = 0;
+  generateLevel(save.level);
+}
+
+// ===== GAME LOOP =====
+function gameLoop() {
+  update();
+  setTimeout(gameLoop, 1000 / 60);
+}
+
+// ===== START =====
+showMenu();
+render();
+gameLoop();
+</script>
+</body>
+</html>
