@@ -589,38 +589,83 @@ function render() {
 }
 
 // ===== INPUT HANDLING =====
+let touchX = 0, touchId = null, hasMoved = false;
+
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
-  if (gameState === 'playing' && !player.isJumping) {
-    isTouching = true;
-    touchStartTime = Date.now();
+  if (gameState !== 'playing') return;
+  const t = e.changedTouches[0];
+  touchId = t.identifier;
+  touchX = t.clientX;
+  touchStartTime = Date.now();
+  isTouching = true;
+  hasMoved = false;
+});
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (gameState !== 'playing') return;
+  for (let t of e.changedTouches) {
+    if (t.identifier === touchId) {
+      const dx = t.clientX - touchX;
+      if (Math.abs(dx) > 5) hasMoved = true;
+      player.x += dx;
+      // Clamp to track bounds
+      const trackW = Math.min(W * 0.7, 300);
+      const trackX = (W - trackW) / 2;
+      player.x = Math.max(trackX + 20, Math.min(trackX + trackW - 20, player.x));
+      touchX = t.clientX;
+    }
   }
 });
 
 canvas.addEventListener('touchend', e => {
   e.preventDefault();
-  if (gameState === 'playing' && isTouching) {
-    isTouching = false;
-    const holdTime = Date.now() - touchStartTime;
-    const horse = HORSES[save.selectedHorse];
-    const jumpPower = Math.min(18, 8 + (holdTime / 100) * 2) * horse.jump;
-    player.jumpVel = jumpPower;
-    player.isJumping = true;
-    addParticles(player.x, player.y + 15, '#8BC34A', 5);
+  if (gameState !== 'playing') return;
+  for (let t of e.changedTouches) {
+    if (t.identifier === touchId) {
+      isTouching = false;
+      touchId = null;
+      // Jump only if not dragged sideways much
+      if (!hasMoved && !player.isJumping) {
+        const holdTime = Date.now() - touchStartTime;
+        const horse = HORSES[save.selectedHorse];
+        const jumpPower = Math.min(18, 8 + (holdTime / 100) * 2) * horse.jump;
+        player.jumpVel = jumpPower;
+        player.isJumping = true;
+        addParticles(player.x, player.y + 15, '#8BC34A', 5);
+      }
+    }
   }
 });
 
 // Mouse fallback for testing
+let mouseDown = false;
 canvas.addEventListener('mousedown', e => {
-  if (gameState === 'playing' && !player.isJumping) {
-    isTouching = true;
-    touchStartTime = Date.now();
-  }
+  if (gameState !== 'playing') return;
+  mouseDown = true;
+  touchX = e.clientX;
+  touchStartTime = Date.now();
+  isTouching = true;
+  hasMoved = false;
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (gameState !== 'playing' || !mouseDown) return;
+  const dx = e.clientX - touchX;
+  if (Math.abs(dx) > 3) hasMoved = true;
+  player.x += dx;
+  const trackW = Math.min(W * 0.7, 300);
+  const trackX = (W - trackW) / 2;
+  player.x = Math.max(trackX + 20, Math.min(trackX + trackW - 20, player.x));
+  touchX = e.clientX;
 });
 
 canvas.addEventListener('mouseup', e => {
-  if (gameState === 'playing' && isTouching) {
-    isTouching = false;
+  if (gameState !== 'playing') return;
+  mouseDown = false;
+  isTouching = false;
+  if (!hasMoved && !player.isJumping) {
     const holdTime = Date.now() - touchStartTime;
     const horse = HORSES[save.selectedHorse];
     const jumpPower = Math.min(18, 8 + (holdTime / 100) * 2) * horse.jump;
